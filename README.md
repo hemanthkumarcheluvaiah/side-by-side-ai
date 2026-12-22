@@ -1,7 +1,8 @@
 # Side by Side AI
 
 Ask one question and see two AI models answer side by side.
-Free to run: there is no server, so hosting costs nothing beyond a static site.
+Free to run: it is a static site, plus one optional small function for the free shared option.
+Both fit Vercel's free Hobby plan.
 
 "Side by Side AI" is a working name. Rename it in `index.html` (title, brand, intro)
 and `manifest.webmanifest`.
@@ -23,6 +24,8 @@ and `manifest.webmanifest`.
 | --- | --- |
 | `index.html` | The whole app: markup, styles and script. No build step. |
 | `sw.js` | Service worker. Caches only the app's own files. |
+| `api/chat.js` | The optional free relay. Off until `OPENROUTER_API_KEY` is set. |
+| `package.json` | Only tells Vercel that `api/chat.js` is an ES module. No dependencies. |
 | `manifest.webmanifest` | PWA name, colours, icons. |
 | `icon-192.png`, `icon-512.png` | App icons. |
 | `bricolage-grotesque.woff2` | Heading font, self-hosted. |
@@ -35,6 +38,43 @@ and `manifest.webmanifest`.
 3. Deploy. The service worker only registers on `https`, so test the install prompt on the live URL.
 
 To try it locally first: `python3 -m http.server 8000` in this folder, then open `http://localhost:8000`.
+
+## Free shared option (optional, $0)
+
+`api/chat.js` is a small relay that lets visitors try open models with no key.
+It stays switched off, and the "Free" tab stays hidden, until the project has an
+`OPENROUTER_API_KEY` environment variable.
+
+Set it up:
+
+1. Create a free account at openrouter.ai. Do not add a card and do not buy credits.
+2. Create an API key there.
+3. In Vercel: the project, then Settings, then Environment Variables. Add
+   `OPENROUTER_API_KEY` with the key as its value, for Production.
+4. Redeploy. `GET /api/chat` should now return `{"enabled":true}`.
+
+Rules the relay keeps:
+
+- It only calls model IDs ending in `:free`, which cost $0, so it cannot spend money.
+- It never uses OpenRouter's own `openrouter/...` listings. Those include unnamed test
+  models whose terms do not allow passing access on to other people.
+- It only answers requests that come from this site's own pages.
+- It caps question length and answer length, and slows down anyone sending many requests.
+- Each browser gets `FREE_PER_DAY` answers a day (set in `index.html`).
+- OpenRouter's daily cap on free models is the hard ceiling for the whole site.
+  When it is used up, the app says so and points to the on-device model or the visitor's own key.
+
+Never put the key in the code, in this repository, or in a chat. To switch the
+free option off, delete the environment variable and redeploy.
+
+OpenRouter's terms (read 22 Dec 2026, last updated 31 Aug 2026) allow building the
+service into your own product for your own visitors, make you responsible for how
+they use it, and forbid reselling access. So this option must stay free, and the
+picker links to OpenRouter's terms. Re-read the terms if this ever grows.
+
+Privacy: unlike every other option, free shared questions pass through this
+site's relay to OpenRouter, and the model's host may keep them. The app says so
+in the picker and in Settings. The relay itself stores nothing.
 
 ## What was tested, and what was not
 

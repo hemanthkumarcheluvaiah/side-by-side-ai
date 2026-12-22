@@ -379,7 +379,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 
 <script type="module">
 /* ============================================================
-   Side by Side AI — single-file app. No build step, no server.
+   Side by Side AI — single-file app. No build step. The only server code is the optional free relay in api/chat.js.
    Sections: icons · storage · network · on-device · providers ·
              state · markdown · chips · model picker · settings ·
              thread · asking · composer · boot
@@ -526,7 +526,7 @@ const PROVIDERS = {
     label: 'Free', short: 'Free shared', needsKey: false, hidden: true,
     async listModels() {
       const all = await PROVIDERS.openrouter.listModels();
-      const free = all.filter(m => m.id.endsWith(':free'))
+      const free = all.filter(m => m.id.endsWith(':free') && !m.id.startsWith('openrouter/'))
         .map(m => ({ id: m.id, label: m.label.replace(/\s*\(free\)\s*$/i, ''), sub: m.id }));
       const known = /llama|gemma|qwen|deepseek|mistral|gpt-oss|glm|kimi|phi/i;   // familiar open models first
       return free.sort((a, b) => known.test(b.id) - known.test(a.id) || a.label.localeCompare(b.label));
@@ -835,7 +835,7 @@ function renderPickBody() {
   const id = pick.provider, p = PROVIDERS[id], m = state.models[id], s = state.slots[pick.slot];
   const keyed = hasKey(id);
   let h = '';
-  if (id === 'shared') h += `<p class="note">Open models you can try here with no key. Everyone shares a small daily allowance, so it can run out. Your question passes through this site to OpenRouter, and the model's host may keep it. Don't type private details.</p>`;
+  if (id === 'shared') h += `<p class="note">Open models you can try here with no key. Everyone shares a small daily allowance, so it can run out. Your question passes through this site to OpenRouter, and the model's host may keep it. Don't type private details. <a href="https://openrouter.ai/terms" target="_blank" rel="noopener">OpenRouter's terms</a> apply.</p>`;
   if (id === 'local') {
     h += navigator.gpu
       ? `<p class="note">Runs inside this browser. No key and no account, and your questions stay on this device. The first use downloads the model.</p>`

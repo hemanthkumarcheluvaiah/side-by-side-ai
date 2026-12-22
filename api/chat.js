@@ -10,6 +10,9 @@
 
 const UPSTREAM = 'https://openrouter.ai/api/v1/chat/completions';
 const FREE_MODEL = /^[\w.~-]+\/[\w.~:-]+:free$/;
+/* OpenRouter's own listings (the "openrouter/" maker) include unnamed test models whose terms do not allow
+   passing access on to other people, so the pool never uses them. */
+const NOT_SHAREABLE = /^openrouter\//;
 const MAX_MESSAGES = 24, MAX_CHARS_EACH = 12000, MAX_CHARS_TOTAL = 30000, MAX_OUTPUT_TOKENS = 900;
 
 /* Best-effort limiter. It lives in one server instance's memory, so it slows a
@@ -48,7 +51,7 @@ export default {
     let body;
     try { body = await request.json(); } catch { return json({ error: { message: 'Bad request.' } }, 400); }
     const model = String(body?.model || '');
-    if (!FREE_MODEL.test(model)) return json({ error: { message: 'Only free models can be used here.' } }, 400);
+    if (!FREE_MODEL.test(model) || NOT_SHAREABLE.test(model)) return json({ error: { message: 'Only free models can be used here.' } }, 400);
     if (!Array.isArray(body.messages) || !body.messages.length) return json({ error: { message: 'Bad request.' } }, 400);
     const messages = body.messages.slice(-MAX_MESSAGES).map(m => ({
       role: m?.role === 'assistant' ? 'assistant' : 'user',
