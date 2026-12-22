@@ -1,6 +1,9 @@
 # Side by Side AI
 
-Ask one question and see two AI models answer side by side.
+Ask one question and see two AI models answer side by side, then check each other's work.
+
+**Try it live:** https://side-by-side-ai-gamma.vercel.app
+
 Free to run: it is a static site, plus one optional small function for the free shared option.
 Both fit Vercel's free Hobby plan.
 
@@ -119,6 +122,9 @@ removing and adding the second model, and the chat surviving a reload.
   own domain or subdomain, and don't add third-party scripts to it.
 
 ## Credits and licenses
+
+This project's own code is under the MIT License (see `LICENSE`). The font file keeps its own
+license (`bricolage-grotesque-OFL.txt`).
 
 - [WebLLM](https://github.com/mlc-ai/web-llm) by MLC — Apache-2.0. Loaded from jsDelivr only when an
   on-device model is used.
