@@ -1,0 +1,85 @@
+# Side by Side AI
+
+Ask one question and see two AI models answer side by side.
+Free to run: there is no server, so hosting costs nothing beyond a static site.
+
+"Side by Side AI" is a working name. Rename it in `index.html` (title, brand, intro)
+and `manifest.webmanifest`.
+
+## What it does
+
+- **On this device**: runs a small model in the browser with WebLLM. No key, nothing leaves the device.
+- **Your own key**: OpenRouter, OpenAI, Anthropic (Claude) or Google (Gemini). Keys stay in the
+  browser's local storage and go only to the provider picked.
+- **Compare**: one question, two models, answers next to each other (stacked on a phone).
+- **Discuss**: each model reads the other's answer, says where it disagrees, and corrects itself. Up to 3 rounds.
+- **Final answer**: one model merges both answers and the discussion into a single reply. You can rewrite it with the other model.
+- Installable as a PWA, opens offline. On-device models also answer offline once downloaded.
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `index.html` | The whole app: markup, styles and script. No build step. |
+| `sw.js` | Service worker. Caches only the app's own files. |
+| `manifest.webmanifest` | PWA name, colours, icons. |
+| `icon-192.png`, `icon-512.png` | App icons. |
+
+## Deploy on Vercel
+
+1. Put these files in a new GitHub repo (root of the repo).
+2. In Vercel: Add New → Project → import the repo. Framework preset: **Other**. No build command, no output directory.
+3. Deploy. The service worker only registers on `https`, so test the install prompt on the live URL.
+
+To try it locally first: `python3 -m http.server 8000` in this folder, then open `http://localhost:8000`.
+
+## What was tested, and what was not
+
+Tested in headless Chrome at phone (390 px) and desktop (1280 px) widths, light and dark, with the
+OpenRouter API mocked: model picker and search, adding a key, streaming, answer formatting (headings,
+lists, tables, code, links, HTML escaping), error cards and Try again, follow-up history per model,
+removing and adding the second model, and the chat surviving a reload.
+
+**Not tested, check these by hand before you post it:**
+
+- **Real provider calls.** No real keys were used. Send one message through each of OpenRouter, OpenAI,
+  Anthropic and Gemini. If a provider rejects browser requests or changes its API, its card shows the error.
+- **On-device models.** The test machine has no WebGPU. Load each of the four models on a real phone and
+  a laptop. First load downloads 0.4–3.7 GB; expect the two larger ones to fail on most phones.
+- **iPhone Safari and Samsung Internet**, including Add to Home Screen and the bottom sheets.
+
+## Design
+
+- Two functional colours only: cobalt marks model A, amber marks model B. Everything else is neutral.
+- System fonts, so it reads as native on iPhone, Samsung and desktop. No web fonts to load.
+- True white in light mode, true black in dark mode. Follows the device setting.
+- Model choice lives in chips above the message box; tapping one opens a sheet (bottom sheet on phones).
+- Colour and type tokens are at the top of the `<style>` block in `index.html`.
+
+## Changing things
+
+- **Add or remove a provider**: edit the `PROVIDERS` object in `index.html`. Each entry is self-contained
+  (`label`, `needsKey`, `listModels`, `chat`). Deleting an entry removes it everywhere.
+- **On-device model list**: edit `LOCAL_MODELS`. IDs must exist in WebLLM's prebuilt list for the pinned version.
+- **WebLLM version**: pinned in `WEBLLM_URL` (0.2.89). Bump it deliberately and re-test.
+- **After any change**: bump `CACHE` in `sw.js` (`sbs-v3` → `sbs-v4`) so installed copies update.
+
+## Known limits (v1)
+
+- Only the current chat is kept (in the browser, last 40 questions). There is no list of past chats.
+- Text only: no images, files or voice.
+- Discuss and Final answer send extra requests on the user's key (one per model per step). Small on-device models are weak at critique.
+- The discussion prompts are in `discussPrompt` and `finalPrompt` in `index.html`; tune the wording there.
+- Two on-device models in Compare run one after the other, reloading each time. It works but is slow.
+- Some newer OpenAI models may not accept the chat-completions endpoint; they show an error card.
+- API keys in local storage can be read by anything running on the same origin. Host this app on its
+  own domain or subdomain, and don't add third-party scripts to it.
+
+## Credits and licenses
+
+- [WebLLM](https://github.com/mlc-ai/web-llm) by MLC — Apache-2.0. Loaded from jsDelivr only when an
+  on-device model is used.
+- No other libraries, no web fonts (system font stack).
+- **Model weights have their own licenses.** As far as I know SmolLM2 and Qwen3 are Apache-2.0 and
+  Phi-3.5 mini is MIT, but confirm each on its model card before launch. Llama and Gemma models were
+  left out because their licenses are not MIT/Apache/BSD/ISC.
