@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Side by Side AI — compare two AI answers, free and private</title>
-<meta name="description" content="Ask one question and see two AI models answer side by side. Free, no account. Run a model on your device or use your own API key. Your chats never touch our servers.">
+<meta name="description" content="Ask one question and see two AI models answer side by side, then check each other. Free, no account. Try open models with no setup, run one on your device, or use your own API key.">
 <meta property="og:title" content="Side by Side AI">
-<meta property="og:description" content="Ask once. See two AI answers side by side. Free, private, no account.">
+<meta property="og:description" content="Ask once. See two AI answers side by side. Free, no account.">
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
@@ -371,7 +371,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
       <button class="pill warn" type="button" id="forgetBtn">Forget all keys</button>
       <button class="pill solid" type="submit">Save keys</button>
     </div>
-    <p class="fine">Side by Side has no server and no account. Your chat is kept in this browser until you start a new one. On-device models run with <a href="https://github.com/mlc-ai/web-llm" target="_blank" rel="noopener">WebLLM</a> (Apache-2.0); each model has its own license on its model card. Headings are set in Bricolage Grotesque (SIL Open Font License).</p>
+    <p class="fine">Side by Side has no account, and your chats are kept only in this browser. Questions sent to the Free models pass through this site to OpenRouter. Every other option goes straight from your browser to the provider you pick. On-device models run with <a href="https://github.com/mlc-ai/web-llm" target="_blank" rel="noopener">WebLLM</a> (Apache-2.0); each model has its own license on its model card. Headings are set in Bricolage Grotesque (SIL Open Font License).</p>
   </form>
 </dialog>
 
@@ -430,11 +430,13 @@ async function call(who, url, init) {
     throw new Error(`Couldn't reach ${who}. Check your connection, then try again.`);
   }
   if (res.ok) return res;
-  let msg = '';
+  let msg = '', friendly = false;
   try {
     const j = await res.clone().json();
     msg = j?.error?.message || j?.message || (typeof j?.error === 'string' ? j.error : '');
+    friendly = Boolean(j?.error?.friendly);       // our own relay words its errors for people
   } catch { try { msg = (await res.text()).slice(0, 200); } catch {} }
+  if (friendly) throw Object.assign(new Error(msg), { switchModel: true });
   if (res.status === 401 || res.status === 403) throw new Error(`${who} didn't accept the key. Check it in Settings.${msg ? ' (' + msg + ')' : ''}`);
   if (res.status === 429) throw new Error(`${who} is rate-limiting this key, or it has no credit left.${msg ? ' (' + msg + ')' : ''}`);
   throw new Error(`${who} returned an error (${res.status})${msg ? ': ' + msg : '.'}`);
@@ -466,7 +468,7 @@ async function* sse(res) {
 async function* openaiStyle(who, url, key, { model, messages, signal }) {
   const res = await call(who, url, {
     method: 'POST', signal,
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+    headers: key ? { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key } : { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model, messages, stream: true }),
   });
   for await (const j of sse(res)) {
@@ -516,7 +518,28 @@ async function getEngine(modelId, onStatus) {
    label / short: names shown in the picker and next to answers
    listModels(key) -> [{ id, label, sub?, group? }]
    chat({ model, messages, key, signal, onStatus }) -> async iterator of text chunks */
+const FREE_PER_DAY = 12;              // free shared answers per browser per day (a courtesy limit, not security)
 const PROVIDERS = {
+  /* Open models through this site's own relay (api/chat.js). No key needed.
+     Hidden until the relay reports that it is set up. */
+  shared: {
+    label: 'Free', short: 'Free shared', needsKey: false, hidden: true,
+    async listModels() {
+      const all = await PROVIDERS.openrouter.listModels();
+      const free = all.filter(m => m.id.endsWith(':free'))
+        .map(m => ({ id: m.id, label: m.label.replace(/\s*\(free\)\s*$/i, ''), sub: m.id }));
+      const known = /llama|gemma|qwen|deepseek|mistral|gpt-oss|glm|kimi|phi/i;   // familiar open models first
+      return free.sort((a, b) => known.test(b.id) - known.test(a.id) || a.label.localeCompare(b.label));
+    },
+    async *chat(o) {
+      const day = new Date().toISOString().slice(0, 10), q = store.get('quota', {});
+      const used = q.day === day ? q.n : 0;
+      if (used >= FREE_PER_DAY) throw Object.assign(new Error(`You've used today's ${FREE_PER_DAY} free answers. Switch to the on-device model or add your own key to keep going.`), { switchModel: true });
+      store.set('quota', { day, n: used + 1 });
+      yield* openaiStyle('The free models', 'api/chat', null, o);
+    },
+  },
+
   local: {
     label: 'On this device', short: 'On device', needsKey: false,
     async listModels() { return LOCAL_MODELS; },
@@ -634,6 +657,8 @@ const state = {
   chats: [],                        // [{ id, title, ts, turns }], newest first
   chatId: null,
   turns: [],                        // the open chat's turns: { user, answers, rounds?, final? }
+  shared: false,                    // true once this site's free relay reports it is set up
+  firstVisit: store.get('slots', null) === null,
   busy: false,
   ctrl: null,
   models: {},                       // provider -> { list, error, loading }
@@ -780,7 +805,13 @@ async function loadModels(provider, force) {
 }
 function refresh(provider) {
   const list = state.models[provider]?.list || [];
-  state.slots.forEach(s => { if (s.provider === provider && !s.model && list.length) { s.model = list[0].id; saveSlots(); } });
+  const vendor = id => id.split('/')[0];
+  state.slots.forEach((s, i) => {                // fill an empty slot, avoiding the other slot's model and maker
+    if (s.provider !== provider || s.model || !list.length) return;
+    const other = state.slots[1 - i], clash = other.provider === provider && other.model;
+    s.model = (list.find(m => !clash || (m.id !== other.model && vendor(m.id) !== vendor(other.model))) || list[0]).id;
+    saveSlots();
+  });
   renderChips();
   if (picker.open && pick.provider === provider) renderPickBody();
 }
@@ -797,13 +828,14 @@ function openPicker(slot) {
   loadModels(pick.provider);
 }
 function renderPickSeg() {
-  $('#pickSeg').innerHTML = Object.entries(PROVIDERS).map(([id, p]) =>
+  $('#pickSeg').innerHTML = Object.entries(PROVIDERS).filter(([id, p]) => !p.hidden || id === pick.provider).map(([id, p]) =>
     `<button type="button" role="tab" data-provider="${id}" aria-selected="${id === pick.provider}">${esc(p.label)}</button>`).join('');
 }
 function renderPickBody() {
   const id = pick.provider, p = PROVIDERS[id], m = state.models[id], s = state.slots[pick.slot];
   const keyed = hasKey(id);
   let h = '';
+  if (id === 'shared') h += `<p class="note">Open models you can try here with no key. Everyone shares a small daily allowance, so it can run out. Your question passes through this site to OpenRouter, and the model's host may keep it. Don't type private details.</p>`;
   if (id === 'local') {
     h += navigator.gpu
       ? `<p class="note">Runs inside this browser. No key and no account, and your questions stay on this device. The first use downloads the model.</p>`
@@ -927,10 +959,15 @@ const STARTERS = [
   'Plan three days in Chicago on a small budget.',
 ];
 
-const FACTS = `
-  <li>${icon('device')}<div><strong>Runs on your device</strong><span>A small model works in this browser. No key, and nothing leaves this device.</span></div></li>
-  <li>${icon('key')}<div><strong>Or bring your own key</strong><span>OpenRouter, OpenAI, Claude or Gemini. Your key stays in this browser.</span></div></li>
-  <li>${icon('swap')}<div><strong>They check each other</strong><span>Have each model review the other's answer, then get one final answer.</span></div></li>`;
+function facts() {
+  const fact = (ic, title, text) => `<li>${icon(ic)}<div><strong>${title}</strong><span>${text}</span></div></li>`;
+  return (state.shared
+    ? fact('check', 'Free to try, no setup', 'Open models answer here with no key and no account. The shared daily allowance is small.') +
+      fact('key', 'Your own key or your own device', 'Add a key for OpenRouter, OpenAI, Claude or Gemini, or run a model on this device for private questions.')
+    : fact('device', 'Runs on your device', 'A small model works in this browser. No key, and nothing leaves this device.') +
+      fact('key', 'Or bring your own key', 'OpenRouter, OpenAI, Claude or Gemini. Your key stays in this browser.')) +
+    fact('swap', 'They check each other', "Have each model review the other's answer, then get one final answer.");
+}
 function greeting() {
   const h = new Date().getHours();
   return h < 5 ? 'Up late? Ask away.' : h < 12 ? 'Good morning.' : h < 18 ? 'Good afternoon.' : 'Good evening.';
@@ -944,7 +981,7 @@ function syncChrome() {
     : esc(chatNow?.title || 'New chat');
   $('#below').innerHTML = home
     ? `<div class="starters">${STARTERS.map(s => `<button class="starter" type="button" data-starter="${esc(s)}"><span>${esc(s)}</span>${icon('fill', 18)}</button>`).join('')}</div>
-       <ul class="facts wide">${FACTS}</ul>`
+       <ul class="facts wide">${facts()}</ul>`
     : '';
 }
 
@@ -972,7 +1009,7 @@ function renderThread() {
     thread.innerHTML = `<div class="hero">
       <h1>${greeting()}</h1>
       <p class="lede">Ask once. Two AI models answer side by side, then check each other's work.</p>
-      <ul class="facts narrow">${FACTS}</ul>
+      <ul class="facts narrow">${facts()}</ul>
     </div>`;
     return;
   }
@@ -1023,7 +1060,8 @@ function laneInner(a, k) {
   }
   if (a.status === 'error') {
     body += `<div class="oops" role="alert"${text ? ' style="margin-top:12px"' : ''}>${icon('alert', 20)}<span>${esc(a.error)}</span></div><div class="acts">` +
-      (a.needsKey ? `<button class="pill solid" type="button" data-act="pick">${icon('key', 18)}Add key</button>` : '') + again + `</div>`;
+      (a.needsKey ? `<button class="pill solid" type="button" data-act="pick">${icon('key', 18)}Add key</button>` : '') +
+      (a.switchModel ? `<button class="pill solid" type="button" data-act="pick">${icon('swap', 18)}Change model</button>` : '') + again + `</div>`;
   }
   if (done && !text && a.status !== 'error') body += `<p class="wait">${a.status === 'stopped' ? 'Stopped before any words arrived.' : 'The model returned an empty answer.'}</p>`;
   if (a.status === 'stopped' && again) body += `<div class="acts">${again}</div>`;
@@ -1127,7 +1165,7 @@ async function runSlot(k, signal) {
   const a = answerAt(k);
   const s = state.slots[a.slot], p = PROVIDERS[s.provider];
   const messages = messagesFor(k);
-  Object.assign(a, { text: '', status: 'streaming', note: '', error: '', needsKey: '', ms: 0, label: modelInfo(a.slot).name || 'No model', via: p.short });
+  Object.assign(a, { text: '', status: 'streaming', note: '', error: '', needsKey: '', switchModel: false, ms: 0, label: modelInfo(a.slot).name || 'No model', via: p.short });
   paint(k);
   const started = performance.now();
   try {
@@ -1141,7 +1179,7 @@ async function runSlot(k, signal) {
     a.status = signal.aborted ? 'stopped' : 'done';
   } catch (e) {
     if (e.name === 'AbortError' || signal.aborted) a.status = 'stopped';
-    else { a.status = 'error'; a.error = e.message || 'Something went wrong. Try again.'; }
+    else { a.status = 'error'; a.error = e.message || 'Something went wrong. Try again.'; a.switchModel = Boolean(e.switchModel); }
   }
   a.ms = performance.now() - started;
   paint(k);
@@ -1273,6 +1311,15 @@ renderThread();
 renderSide();
 if (state.turns.length) chat.scrollTop = chat.scrollHeight;
 [...new Set(state.slots.map(s => s.provider))].forEach(id => loadModels(id));
+/* If this site's free relay is set up, offer it, and make it the default for a first-time visitor. */
+fetch('api/chat').then(r => (r.ok ? r.json() : null)).then(j => {
+  if (!j?.enabled) return;
+  PROVIDERS.shared.hidden = false; state.shared = true;
+  const untouched = state.firstVisit && !state.turns.length && !Object.keys(state.keys).length &&
+    state.slots[0].provider === 'local' && state.slots[1].provider === 'openrouter';
+  if (untouched) state.slots = [{ provider: 'shared', model: '' }, { provider: 'shared', model: '' }];
+  renderChips(); renderThread(); loadModels('shared');
+}).catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>

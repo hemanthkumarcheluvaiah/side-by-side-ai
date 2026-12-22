@@ -1,7 +1,7 @@
 /* Side by Side AI — service worker.
    Caches only this app's own files so it opens offline.
    API calls and model downloads are never touched here. */
-const CACHE = 'sbs-v5';
+const CACHE = 'sbs-v6';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'bricolage-grotesque.woff2'];
 
 self.addEventListener('install', e => {
@@ -18,7 +18,7 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return; // leave everything else to the network
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return; // leave everything else to the network
   // Serve from cache right away, refresh the cache in the background.
   e.respondWith(
     caches.open(CACHE).then(async cache => {
