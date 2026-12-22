@@ -1,8 +1,8 @@
 /* Side by Side AI — service worker.
    Caches only this app's own files so it opens offline.
    API calls and model downloads are never touched here. */
-const CACHE = 'sbs-v3';
-const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'sbs-v5';
+const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'bricolage-grotesque.woff2'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

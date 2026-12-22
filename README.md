@@ -14,6 +14,7 @@ and `manifest.webmanifest`.
 - **Compare**: one question, two models, answers next to each other (stacked on a phone).
 - **Discuss**: each model reads the other's answer, says where it disagrees, and corrects itself. Up to 3 rounds.
 - **Final answer**: one model merges both answers and the discussion into a single reply. You can rewrite it with the other model.
+- **Saved chats**: a sidebar lists past chats (a slide-out drawer on phones). Stored only in the browser.
 - Installable as a PWA, opens offline. On-device models also answer offline once downloaded.
 
 ## Files
@@ -24,6 +25,8 @@ and `manifest.webmanifest`.
 | `sw.js` | Service worker. Caches only the app's own files. |
 | `manifest.webmanifest` | PWA name, colours, icons. |
 | `icon-192.png`, `icon-512.png` | App icons. |
+| `bricolage-grotesque.woff2` | Heading font, self-hosted. |
+| `bricolage-grotesque-OFL.txt` | The font's license (SIL Open Font License 1.1). |
 
 ## Deploy on Vercel
 
@@ -62,11 +65,11 @@ removing and adding the second model, and the chat surviving a reload.
   (`label`, `needsKey`, `listModels`, `chat`). Deleting an entry removes it everywhere.
 - **On-device model list**: edit `LOCAL_MODELS`. IDs must exist in WebLLM's prebuilt list for the pinned version.
 - **WebLLM version**: pinned in `WEBLLM_URL` (0.2.89). Bump it deliberately and re-test.
-- **After any change**: bump `CACHE` in `sw.js` (`sbs-v3` → `sbs-v4`) so installed copies update.
+- **After any change**: bump `CACHE` in `sw.js` (`sbs-v5` → `sbs-v6`) so installed copies update.
 
 ## Known limits (v1)
 
-- Only the current chat is kept (in the browser, last 40 questions). There is no list of past chats.
+- Chats are kept only in the browser: up to 30 chats, last 40 questions each. They do not sync between devices.
 - Text only: no images, files or voice.
 - Discuss and Final answer send extra requests on the user's key (one per model per step). Small on-device models are weak at critique.
 - The discussion prompts are in `discussPrompt` and `finalPrompt` in `index.html`; tune the wording there.
@@ -79,7 +82,8 @@ removing and adding the second model, and the chat surviving a reload.
 
 - [WebLLM](https://github.com/mlc-ai/web-llm) by MLC — Apache-2.0. Loaded from jsDelivr only when an
   on-device model is used.
-- No other libraries, no web fonts (system font stack).
+- Headings use Bricolage Grotesque (SIL Open Font License 1.1), self-hosted from the `@fontsource-variable/bricolage-grotesque` package. Body text uses the device's system font.
+- No other libraries.
 - **Model weights have their own licenses.** As far as I know SmolLM2 and Qwen3 are Apache-2.0 and
   Phi-3.5 mini is MIT, but confirm each on its model card before launch. Llama and Gemma models were
   left out because their licenses are not MIT/Apache/BSD/ISC.
