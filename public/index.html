@@ -372,7 +372,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
       <button class="pill warn" type="button" id="forgetBtn">Forget all keys</button>
       <button class="pill solid" type="submit">Save keys</button>
     </div>
-    <p class="fine">Side by Side has no account, and your chats are kept only in this browser. Questions sent to the Free models pass through this site to OpenRouter. Every other option goes straight from your browser to the provider you pick. On-device models run with <a href="https://github.com/mlc-ai/web-llm" target="_blank" rel="noopener">WebLLM</a> (Apache-2.0); each model has its own license on its model card. Headings are set in Bricolage Grotesque (SIL Open Font License).</p>
+    <p class="fine">Side by Side has no account, and your chats are kept only in this browser. Questions sent to the Free models pass through this site to OpenRouter. Every other option goes straight from your browser to the provider you pick. Visits to this site are counted with Cloudflare Web Analytics, which uses no cookies and does not see your chats. On-device models run with <a href="https://github.com/mlc-ai/web-llm" target="_blank" rel="noopener">WebLLM</a> (Apache-2.0); each model has its own license on its model card. Headings are set in Bricolage Grotesque (SIL Open Font License).</p>
   </form>
 </dialog>
 
@@ -1373,5 +1373,7 @@ fetch('api/chat').then(r => (r.ok ? r.json() : null)).then(j => {
 }).catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
+<!-- Visit counting: Cloudflare Web Analytics. No cookies, no individual tracking. The token is a public site tag, not a secret. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2a8fabeb00114fa3a255c749ca5ac189"}'></script>
 </body>
 </html>
