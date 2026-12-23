@@ -2,7 +2,7 @@
 
 Ask one question and see two AI models answer side by side, then check each other's work.
 
-**Try it live:** https://side-by-side-ai-gamma.vercel.app
+**Try it live:** https://side-by-side-ai.parley-hemanth.workers.dev
 
 Free to run: it is a static site, plus one optional small function for the free shared option.
 Both fit Vercel's free Hobby plan.
@@ -51,7 +51,7 @@ account. Only the free relay counts against the free plan's 100,000 Worker reque
    named `OPENROUTER_API_KEY` (a Secret survives later deploys; a plain variable may not), then
    check that `GET /api/chat` returns `{"enabled":true}`.
 
-Checked with Cloudflare's local runtime (`wrangler dev`): the page, font, service worker and
+Checked with Cloudflare's local runtime (`wrangler dev`) and on a live deploy: the page, font, service worker and
 manifest are served, source files are not, and the relay routes, switches on with the secret, and
 enforces its rules.
 
