@@ -27,12 +27,28 @@ and `manifest.webmanifest`.
 | --- | --- |
 | `index.html` | The whole app: markup, styles and script. No build step. |
 | `sw.js` | Service worker. Caches only the app's own files. |
-| `api/chat.js` | The optional free relay. Off until `OPENROUTER_API_KEY` is set. |
+| `functions/api/chat.js` | The optional free relay and all its rules. This is the Cloudflare Pages entry. Off until `OPENROUTER_API_KEY` is set. |
+| `api/chat.js` | Vercel entry. It only forwards to the file above. |
 | `package.json` | Only tells Vercel that `api/chat.js` is an ES module. No dependencies. |
 | `manifest.webmanifest` | PWA name, colours, icons. |
 | `icon-192.png`, `icon-512.png` | App icons. |
 | `bricolage-grotesque.woff2` | Heading font, self-hosted. |
 | `bricolage-grotesque-OFL.txt` | The font's license (SIL Open Font License 1.1). |
+
+## Deploy on Cloudflare Pages (free)
+
+Cloudflare's free plan does not make sites share a bandwidth or request pool, so this app cannot
+crowd out other sites on the same account.
+
+1. In the Cloudflare dashboard: Workers & Pages, Create, Pages, Connect to Git. Pick this repository.
+2. Framework preset: None. Build command: leave empty. Build output directory: `/`.
+3. Deploy. The site gets a `pages.dev` address. `functions/api/chat.js` is picked up by itself.
+4. Optional free shared option: project Settings, Variables and Secrets, add a Secret named
+   `OPENROUTER_API_KEY`, then redeploy. `GET /api/chat` should return `{"enabled":true}`.
+
+Checked with Cloudflare's local runtime (`wrangler pages dev .`): the page, font, service worker
+and manifest are served, and the relay routes, switches on with the secret, and enforces its rules.
+Not yet checked on a real Cloudflare account.
 
 ## Deploy on Vercel
 
@@ -44,11 +60,11 @@ To try it locally first: `python3 -m http.server 8000` in this folder, then open
 
 ## Free shared option (optional, $0)
 
-`api/chat.js` is a small relay that lets visitors try open models with no key.
+`functions/api/chat.js` is a small relay that lets visitors try open models with no key.
 It stays switched off, and the "Free" tab stays hidden, until the project has an
 `OPENROUTER_API_KEY` environment variable.
 
-Set it up:
+Set it up (Vercel shown here; the Cloudflare steps are in the deploy section above):
 
 1. Create a free account at openrouter.ai. Do not add a card and do not buy credits.
 2. Create an API key there.
