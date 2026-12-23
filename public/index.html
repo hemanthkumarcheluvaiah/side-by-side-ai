@@ -524,16 +524,17 @@ async function getEngine(modelId, onStatus) {
    chat({ model, messages, key, signal, onStatus }) -> async iterator of text chunks */
 /* Free models are often busy. Each free question names two stand-ins, and OpenRouter moves to the next
    one by itself when a model is busy. Stand-ins that answered recently go first; models seen busy in the
-   last 10 minutes are skipped. The two lanes take different stand-ins so they stay two different models. */
+   last 10 minutes are skipped. Each lane has its own set of stand-ins so the lanes stay two different models. */
 const busyUntil = {}, worked = store.get('worked', {});
 const sameModel = (a, b) => { const x = a.replace(/^~/, '').replace(/:free$/, ''), y = String(b).replace(/:free$/, ''); return x === y || y.startsWith(x + '-'); };
 function standIns(model, slot) {
   const now = Date.now(), maker = id => id.replace(/^~/, '').split('/')[0];
   const taken = state.slots.filter(s => s.provider === 'shared').map(s => s.model);
-  const pool = (state.models.shared?.list || []).map(m => m.id)
-    .filter(id => id !== model && !taken.includes(id) && !(busyUntil[id] > now))
-    .sort((a, b) => (worked[b] || 0) - (worked[a] || 0) || (maker(a) === maker(model)) - (maker(b) === maker(model)));
-  return pool.filter((_, i) => i % 2 === (slot || 0) % 2).slice(0, 2);
+  // Each lane owns every other model in the list, so the two lanes can never land on the same stand-in.
+  return (state.models.shared?.list || []).map(m => m.id)
+    .filter((id, i) => i % 2 === (slot || 0) % 2 && id !== model && !taken.includes(id) && !(busyUntil[id] > now))
+    .sort((a, b) => (worked[b] || 0) - (worked[a] || 0) || (maker(a) === maker(model)) - (maker(b) === maker(model)))
+    .slice(0, 2);
 }
 const FREE_PER_DAY = 12;              // free shared answers per browser per day (a courtesy limit, not security)
 const PROVIDERS = {
@@ -554,6 +555,10 @@ const PROVIDERS = {
       if (used >= FREE_PER_DAY) throw Object.assign(new Error(`You've used today's ${FREE_PER_DAY} free answers. Switch to the on-device model or add your own key to keep going.`), { switchModel: true });
       store.set('quota', { day, n: used + 1 });
       let model = o.model;
+      if (busyUntil[model] > Date.now()) {       // seen busy in the last 10 minutes: go straight to a stand-in
+        const first = standIns(model, o.slot)[0];
+        if (first) { model = first; o.onSwap?.(model); }
+      }
       for (let attempt = 0; ; attempt++) {
         const fallbacks = standIns(model, o.slot);
         let swapped = false, got = false;
