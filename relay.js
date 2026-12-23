@@ -56,6 +56,9 @@ export async function handle(request, key) {
     const model = String(body?.model || '');
     if (!FREE_MODEL.test(model) || NOT_SHAREABLE.test(model)) return json({ error: { message: 'Only free models can be used here.' } }, 400);
     if (!Array.isArray(body.messages) || !body.messages.length) return json({ error: { message: 'Bad request.' } }, 400);
+    // Up to two stand-in models for when the chosen one is busy. Each must pass the same $0 check.
+    const usable = id => typeof id === 'string' && id !== model && FREE_MODEL.test(id) && !NOT_SHAREABLE.test(id);
+    const fallbacks = [...new Set(Array.isArray(body.fallbacks) ? body.fallbacks.filter(usable) : [])].slice(0, 2);
     const messages = body.messages.slice(-MAX_MESSAGES).map(m => ({
       role: m?.role === 'assistant' ? 'assistant' : 'user',
       content: String(m?.content ?? '').slice(0, MAX_CHARS_EACH),
@@ -74,7 +77,7 @@ export async function handle(request, key) {
           'HTTP-Referer': `https://${host}`,
           'X-Title': 'Side by Side AI',
         },
-        body: JSON.stringify({ model, messages, stream: true, max_tokens: MAX_OUTPUT_TOKENS }),
+        body: JSON.stringify({ model, messages, stream: true, max_tokens: MAX_OUTPUT_TOKENS, ...(fallbacks.length ? { models: fallbacks } : {}) }),
       });
     } catch { return sorry(UNAVAILABLE, 502); }
 
@@ -86,7 +89,7 @@ export async function handle(request, key) {
       if (upstream.status === 429) {
         return /per-day|per day|daily/i.test(detail)
           ? sorry("Today's shared free answers are used up. Use the on-device model or your own key, or come back tomorrow.", 429, why)
-          : sorry('This free model is busy right now. Try again in a minute, or pick another free model.', 429, why);
+          : sorry('The free models are busy right now. Try again in a minute, pick another one, or use the on-device model.', 429, why);
       }
       if (upstream.status === 404) return sorry("This free model isn't available right now. Pick another one.", 404, why);
       return sorry(UNAVAILABLE, 502, why);

@@ -83,6 +83,8 @@ Rules the relay keeps:
 - It never uses OpenRouter's own `openrouter/...` listings. Those include unnamed test
   models whose terms do not allow passing access on to other people.
 - It only answers requests that come from this site's own pages.
+- Free models are often busy. Each free question names up to two stand-in free models, and
+  OpenRouter moves to the next one by itself. The app shows which model actually answered.
 - It caps question length and answer length, and slows down anyone sending many requests.
 - Each browser gets `FREE_PER_DAY` answers a day (set in `index.html`).
 - OpenRouter's daily cap on free models is the hard ceiling for the whole site.

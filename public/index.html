@@ -175,6 +175,7 @@ h1,h2,p{margin:0}
 .badge.b{background:var(--b)}
 .mname{font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .via{font-size:13px;color:var(--slate);white-space:nowrap}
+.swapnote{display:flex;align-items:center;gap:7px;font-size:13px;line-height:1.35;color:var(--slate);margin:-2px 0 10px}
 .time{margin-left:auto;font-size:13px;color:var(--slate);font-variant-numeric:tabular-nums;white-space:nowrap}
 .time+.iconbtn{margin-right:-6px}
 
@@ -466,14 +467,15 @@ async function* sse(res) {
 }
 
 /* OpenAI-style chat stream, shared by OpenAI and OpenRouter. */
-async function* openaiStyle(who, url, key, { model, messages, signal }) {
+async function* openaiStyle(who, url, key, { model, messages, signal, extra, onModel }) {
   const res = await call(who, url, {
     method: 'POST', signal,
     headers: key ? { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key } : { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, messages, stream: true }),
+    body: JSON.stringify({ model, messages, stream: true, ...extra }),
   });
   for await (const j of sse(res)) {
     if (j.error) throw new Error(`${who}: ${j.error.message || 'the answer was cut off.'}`);
+    if (j.model && onModel) onModel(j.model);
     const t = j.choices?.[0]?.delta?.content;
     if (t) yield t;
   }
@@ -519,6 +521,19 @@ async function getEngine(modelId, onStatus) {
    label / short: names shown in the picker and next to answers
    listModels(key) -> [{ id, label, sub?, group? }]
    chat({ model, messages, key, signal, onStatus }) -> async iterator of text chunks */
+/* Free models are often busy. Each free question names two stand-ins, and OpenRouter moves to the next
+   one by itself when a model is busy. Stand-ins that answered recently go first; models seen busy in the
+   last 10 minutes are skipped. The two lanes take different stand-ins so they stay two different models. */
+const busyUntil = {}, worked = store.get('worked', {});
+const sameModel = (a, b) => { const x = a.replace(/^~/, '').replace(/:free$/, ''), y = String(b).replace(/:free$/, ''); return x === y || y.startsWith(x + '-'); };
+function standIns(model, slot) {
+  const now = Date.now(), maker = id => id.replace(/^~/, '').split('/')[0];
+  const taken = state.slots.filter(s => s.provider === 'shared').map(s => s.model);
+  const pool = (state.models.shared?.list || []).map(m => m.id)
+    .filter(id => id !== model && !taken.includes(id) && !(busyUntil[id] > now))
+    .sort((a, b) => (worked[b] || 0) - (worked[a] || 0) || (maker(a) === maker(model)) - (maker(b) === maker(model)));
+  return pool.filter((_, i) => i % 2 === (slot || 0) % 2).slice(0, 2);
+}
 const FREE_PER_DAY = 12;              // free shared answers per browser per day (a courtesy limit, not security)
 const PROVIDERS = {
   /* Open models through this site's own relay (api/chat.js). No key needed.
@@ -537,7 +552,14 @@ const PROVIDERS = {
       const used = q.day === day ? q.n : 0;
       if (used >= FREE_PER_DAY) throw Object.assign(new Error(`You've used today's ${FREE_PER_DAY} free answers. Switch to the on-device model or add your own key to keep going.`), { switchModel: true });
       store.set('quota', { day, n: used + 1 });
-      yield* openaiStyle('The free models', 'api/chat', null, o);
+      const fallbacks = standIns(o.model, o.slot);
+      let swapped = '';
+      yield* openaiStyle('The free models', 'api/chat', null, { ...o, extra: { fallbacks }, onModel: id => {
+        if (swapped) return;
+        const hit = fallbacks.find(f => sameModel(f, id));
+        if (hit) { swapped = hit; busyUntil[o.model] = Date.now() + 10 * 60 * 1000; o.onSwap?.(hit); }
+        worked[hit || o.model] = Date.now(); store.set('worked', worked);
+      } });
     },
   },
 
@@ -1052,7 +1074,7 @@ function laneInner(a, k) {
   const time = a.status === 'stopped' ? 'Stopped' : (a.ms && done ? (a.ms / 1000).toFixed(1) + ' s' : '');
   const canRetry = !state.busy && ti === state.turns.length - 1 && stage === stageOf(t);
   const again = canRetry ? `<button class="pill" type="button" data-act="retry">${icon('retry', 18)}Try again</button>` : '';
-  let body = '';
+  let body = a.swap ? `<p class="swapnote">${icon('swap', 16)}${esc(a.swap)}</p>` : '';
   if (text) body += `<div class="prose">${md(text)}</div>`;
   if (a.status === 'streaming' && !text) {
     const pct = /(\d+)%/.exec(a.note || '');
@@ -1167,15 +1189,19 @@ async function runSlot(k, signal) {
   const a = answerAt(k);
   const s = state.slots[a.slot], p = PROVIDERS[s.provider];
   const messages = messagesFor(k);
-  Object.assign(a, { text: '', status: 'streaming', note: '', error: '', needsKey: '', switchModel: false, ms: 0, label: modelInfo(a.slot).name || 'No model', via: p.short });
+  Object.assign(a, { text: '', status: 'streaming', note: '', error: '', needsKey: '', switchModel: false, swap: '', ms: 0, label: modelInfo(a.slot).name || 'No model', via: p.short });
   paint(k);
   const started = performance.now();
   try {
     if (!hasKey(s.provider)) { a.needsKey = s.provider; throw new Error(`Model ${SLOT[a.slot]} needs your ${p.label} key before it can answer.`); }
     if (!s.model) throw new Error(`Choose a model for ${SLOT[a.slot]} first.`);
     const stream = p.chat({
-      model: s.model, messages, key: state.keys[s.provider], signal,
+      model: s.model, messages, key: state.keys[s.provider], signal, slot: a.slot,
       onStatus: note => { a.note = note; paint(k); },
+      onSwap: id => {                            // a stand-in answered because the chosen free model was busy
+        const name = state.models[s.provider]?.list?.find(m => m.id === id)?.label || id;
+        a.swap = `${a.label} was busy, so ${name} answered.`; a.label = name; paint(k);
+      },
     });
     for await (const chunk of stream) { a.text += chunk; paint(k); if (signal.aborted) break; }
     a.status = signal.aborted ? 'stopped' : 'done';
