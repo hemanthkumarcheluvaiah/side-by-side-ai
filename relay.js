@@ -5,7 +5,7 @@
    which are billed at $0, so this endpoint cannot spend money even if the
    account behind OPENROUTER_API_KEY has credits.
 
-   The key lives only in the host's settings (a secret on Cloudflare Pages, or an environment variable on Vercel).
+   The key lives only in the host's settings (a Secret on the Cloudflare Worker, or an environment variable on Vercel).
    Never put it in this file or anywhere in the repository. */
 
 const UPSTREAM = 'https://openrouter.ai/api/v1/chat/completions';
@@ -33,8 +33,8 @@ const json = (body, status = 200) => Response.json(body, { status, headers: { 'C
 const sorry = (message, status) => json({ error: { message, friendly: true } }, status);
 const UNAVAILABLE = 'The free models are not available right now. Use the on-device model or add your own key.';
 
-/* The rules live here once. Cloudflare Pages calls onRequest below; Vercel calls api/chat.js, which
-   forwards to handle(). The key is passed in by the host and is never stored in this repository. */
+/* The rules live here once. worker.js (Cloudflare) and api/chat.js (Vercel) both call handle().
+   The key is passed in by the host and is never stored in this repository. */
 export async function handle(request, key) {
   {
     if (request.method === 'GET') return json({ enabled: Boolean(key) });
@@ -89,6 +89,3 @@ export async function handle(request, key) {
     });
   }
 }
-
-/* Cloudflare Pages Functions entry. The key is a secret named OPENROUTER_API_KEY in the Pages project. */
-export const onRequest = (context) => handle(context.request, context.env.OPENROUTER_API_KEY);

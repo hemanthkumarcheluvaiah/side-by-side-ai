@@ -1,0 +1,8 @@
+{
+  // Cloudflare Worker with static assets. Deployed by Cloudflare's Git integration with `npx wrangler deploy`.
+  "name": "side-by-side-ai",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public", "binding": "ASSETS" }
+  // The OpenRouter key is NOT set here. Add it in the dashboard as a Secret named OPENROUTER_API_KEY.
+}

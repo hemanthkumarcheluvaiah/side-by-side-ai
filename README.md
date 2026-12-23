@@ -23,32 +23,37 @@ and `manifest.webmanifest`.
 
 ## Files
 
+The site's own files are in `public/`. Everything else is at the top level.
+
 | File | Purpose |
 | --- | --- |
 | `index.html` | The whole app: markup, styles and script. No build step. |
 | `sw.js` | Service worker. Caches only the app's own files. |
-| `functions/api/chat.js` | The optional free relay and all its rules. This is the Cloudflare Pages entry. Off until `OPENROUTER_API_KEY` is set. |
-| `api/chat.js` | Vercel entry. It only forwards to the file above. |
-| `package.json` | Only tells Vercel that `api/chat.js` is an ES module. No dependencies. |
+| `relay.js` | The optional free relay and all its rules. Off until `OPENROUTER_API_KEY` is set. |
+| `worker.js`, `wrangler.jsonc` | Cloudflare entry and settings. |
+| `api/chat.js` | Vercel entry. It only forwards to `relay.js`. |
+| `package.json` | Marks the code as ES modules. No dependencies. |
 | `manifest.webmanifest` | PWA name, colours, icons. |
 | `icon-192.png`, `icon-512.png` | App icons. |
 | `bricolage-grotesque.woff2` | Heading font, self-hosted. |
 | `bricolage-grotesque-OFL.txt` | The font's license (SIL Open Font License 1.1). |
 
-## Deploy on Cloudflare Pages (free)
+## Deploy on Cloudflare (free)
 
-Cloudflare's free plan does not make sites share a bandwidth or request pool, so this app cannot
-crowd out other sites on the same account.
+This runs as a Cloudflare Worker with static files. Cloudflare serves everything in `public/` for
+free with no request or bandwidth pool, so this app cannot crowd out other sites on the same
+account. Only the free relay counts against the free plan's 100,000 Worker requests a day.
 
-1. In the Cloudflare dashboard: Workers & Pages, Create, Pages, Connect to Git. Pick this repository.
-2. Framework preset: None. Build command: leave empty. Build output directory: `/`.
-3. Deploy. The site gets a `pages.dev` address. `functions/api/chat.js` is picked up by itself.
-4. Optional free shared option: project Settings, Variables and Secrets, add a Secret named
-   `OPENROUTER_API_KEY`, then redeploy. `GET /api/chat` should return `{"enabled":true}`.
+1. In the Cloudflare dashboard: Workers & Pages, Create application, From Git repository, GitHub.
+   Pick this repository. `wrangler.jsonc` tells Cloudflare everything else.
+2. Deploy. The site gets a `workers.dev` address.
+3. Optional free shared option: the Worker's Settings, Variables and Secrets, add a **Secret**
+   named `OPENROUTER_API_KEY` (a Secret survives later deploys; a plain variable may not), then
+   check that `GET /api/chat` returns `{"enabled":true}`.
 
-Checked with Cloudflare's local runtime (`wrangler pages dev .`): the page, font, service worker
-and manifest are served, and the relay routes, switches on with the secret, and enforces its rules.
-Not yet checked on a real Cloudflare account.
+Checked with Cloudflare's local runtime (`wrangler dev`): the page, font, service worker and
+manifest are served, source files are not, and the relay routes, switches on with the secret, and
+enforces its rules.
 
 ## Deploy on Vercel
 
@@ -60,11 +65,11 @@ To try it locally first: `python3 -m http.server 8000` in this folder, then open
 
 ## Free shared option (optional, $0)
 
-`functions/api/chat.js` is a small relay that lets visitors try open models with no key.
+`relay.js` is a small relay that lets visitors try open models with no key.
 It stays switched off, and the "Free" tab stays hidden, until the project has an
 `OPENROUTER_API_KEY` environment variable.
 
-Set it up (Vercel shown here; the Cloudflare steps are in the deploy section above):
+Set it up (Vercel shown here; on Cloudflare, add it as a Secret as described above):
 
 1. Create a free account at openrouter.ai. Do not add a card and do not buy credits.
 2. Create an API key there.
