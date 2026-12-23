@@ -30,7 +30,7 @@ function allowed(ip) {
 }
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
-const sorry = (message, status) => json({ error: { message, friendly: true } }, status);
+const sorry = (message, status, extra) => json({ error: { message, friendly: true, ...extra } }, status);
 const UNAVAILABLE = 'The free models are not available right now. Use the on-device model or add your own key.';
 
 /* The rules live here once. worker.js (Cloudflare) and api/chat.js (Vercel) both call handle().
@@ -79,9 +79,17 @@ export async function handle(request, key) {
     } catch { return sorry(UNAVAILABLE, 502); }
 
     if (!upstream.ok) {
-      if (upstream.status === 429) return sorry("Today's shared free answers are used up, or this model is busy. Try another free model, the on-device model, or your own key.", 429);
-      if (upstream.status === 404) return sorry("This free model isn't available right now. Pick another one.", 404);
-      return sorry(UNAVAILABLE, 502);
+      // Pass OpenRouter's own reason along for debugging (shown only in the browser console, never the key).
+      let detail = '';
+      try { const e = (await upstream.json())?.error; detail = String(e?.metadata?.raw || e?.message || ''); } catch {}
+      const why = { upstream: upstream.status, detail: detail.replace(/sk-[\w-]{8,}/g, '[key]').slice(0, 240) };
+      if (upstream.status === 429) {
+        return /per-day|per day|daily/i.test(detail)
+          ? sorry("Today's shared free answers are used up. Use the on-device model or your own key, or come back tomorrow.", 429, why)
+          : sorry('This free model is busy right now. Try again in a minute, or pick another free model.', 429, why);
+      }
+      if (upstream.status === 404) return sorry("This free model isn't available right now. Pick another one.", 404, why);
+      return sorry(UNAVAILABLE, 502, why);
     }
     return new Response(upstream.body, {
       status: 200,

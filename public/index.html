@@ -435,6 +435,7 @@ async function call(who, url, init) {
     const j = await res.clone().json();
     msg = j?.error?.message || j?.message || (typeof j?.error === 'string' ? j.error : '');
     friendly = Boolean(j?.error?.friendly);       // our own relay words its errors for people
+    if (friendly && j.error.detail) console.warn('[Side by Side] free relay:', j.error.upstream, j.error.detail);
   } catch { try { msg = (await res.text()).slice(0, 200); } catch {} }
   if (friendly) throw Object.assign(new Error(msg), { switchModel: true });
   if (res.status === 401 || res.status === 403) throw new Error(`${who} didn't accept the key. Check it in Settings.${msg ? ' (' + msg + ')' : ''}`);
@@ -658,7 +659,7 @@ const state = {
   chatId: null,
   turns: [],                        // the open chat's turns: { user, answers, rounds?, final? }
   shared: false,                    // true once this site's free relay reports it is set up
-  firstVisit: store.get('slots', null) === null,
+  picked: store.get('picked', false),    // true once this visitor has chosen a model themselves
   busy: false,
   ctrl: null,
   models: {},                       // provider -> { list, error, loading }
@@ -879,6 +880,7 @@ function modelRows(list, s) {
 }
 function choose(modelId) {
   state.slots[pick.slot] = { provider: pick.provider, model: modelId };
+  state.picked = true; store.set('picked', true);
   saveSlots(); renderChips(); picker.close();
 }
 $('#pickSeg').addEventListener('click', e => {
@@ -1311,11 +1313,11 @@ renderThread();
 renderSide();
 if (state.turns.length) chat.scrollTop = chat.scrollHeight;
 [...new Set(state.slots.map(s => s.provider))].forEach(id => loadModels(id));
-/* If this site's free relay is set up, offer it, and make it the default for a first-time visitor. */
+/* If this site's free relay is set up, offer it, and make it the default for anyone who has not chosen models themselves. */
 fetch('api/chat').then(r => (r.ok ? r.json() : null)).then(j => {
   if (!j?.enabled) return;
   PROVIDERS.shared.hidden = false; state.shared = true;
-  const untouched = state.firstVisit && !state.turns.length && !Object.keys(state.keys).length &&
+  const untouched = !state.picked && !state.turns.length && !Object.keys(state.keys).length &&
     state.slots[0].provider === 'local' && state.slots[1].provider === 'openrouter';
   if (untouched) state.slots = [{ provider: 'shared', model: '' }, { provider: 'shared', model: '' }];
   renderChips(); renderThread(); loadModels('shared');
