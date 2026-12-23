@@ -89,9 +89,9 @@ export async function handle(request, key) {
       if (upstream.status === 429) {
         return /per-day|per day|daily/i.test(detail)
           ? sorry("Today's shared free answers are used up. Use the on-device model or your own key, or come back tomorrow.", 429, why)
-          : sorry('The free models are busy right now. Try again in a minute, pick another one, or use the on-device model.', 429, why);
+          : sorry('The free models are busy right now. Try again in a minute, pick another one, or use the on-device model.', 429, { ...why, retry: true });
       }
-      if (upstream.status === 404) return sorry("This free model isn't available right now. Pick another one.", 404, why);
+      if (upstream.status === 404) return sorry("This free model isn't available right now. Pick another one.", 404, { ...why, retry: true });
       return sorry(UNAVAILABLE, 502, why);
     }
     return new Response(upstream.body, {

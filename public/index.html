@@ -431,14 +431,15 @@ async function call(who, url, init) {
     throw new Error(`Couldn't reach ${who}. Check your connection, then try again.`);
   }
   if (res.ok) return res;
-  let msg = '', friendly = false;
+  let msg = '', friendly = false, retryable = false;
   try {
     const j = await res.clone().json();
     msg = j?.error?.message || j?.message || (typeof j?.error === 'string' ? j.error : '');
     friendly = Boolean(j?.error?.friendly);       // our own relay words its errors for people
+    retryable = Boolean(j?.error?.retry);
     if (friendly && j.error.detail) console.warn('[Side by Side] free relay:', j.error.upstream, j.error.detail);
   } catch { try { msg = (await res.text()).slice(0, 200); } catch {} }
-  if (friendly) throw Object.assign(new Error(msg), { switchModel: true });
+  if (friendly) throw Object.assign(new Error(msg), { switchModel: true, retry: retryable });
   if (res.status === 401 || res.status === 403) throw new Error(`${who} didn't accept the key. Check it in Settings.${msg ? ' (' + msg + ')' : ''}`);
   if (res.status === 429) throw new Error(`${who} is rate-limiting this key, or it has no credit left.${msg ? ' (' + msg + ')' : ''}`);
   throw new Error(`${who} returned an error (${res.status})${msg ? ': ' + msg : '.'}`);
@@ -474,7 +475,7 @@ async function* openaiStyle(who, url, key, { model, messages, signal, extra, onM
     body: JSON.stringify({ model, messages, stream: true, ...extra }),
   });
   for await (const j of sse(res)) {
-    if (j.error) throw new Error(`${who}: ${j.error.message || 'the answer was cut off.'}`);
+    if (j.error) throw Object.assign(new Error(`${who}: ${j.error.message || 'the answer was cut off.'}`), { midStream: true });
     if (j.model && onModel) onModel(j.model);
     const t = j.choices?.[0]?.delta?.content;
     if (t) yield t;
@@ -552,14 +553,30 @@ const PROVIDERS = {
       const used = q.day === day ? q.n : 0;
       if (used >= FREE_PER_DAY) throw Object.assign(new Error(`You've used today's ${FREE_PER_DAY} free answers. Switch to the on-device model or add your own key to keep going.`), { switchModel: true });
       store.set('quota', { day, n: used + 1 });
-      const fallbacks = standIns(o.model, o.slot);
-      let swapped = '';
-      yield* openaiStyle('The free models', 'api/chat', null, { ...o, extra: { fallbacks }, onModel: id => {
-        if (swapped) return;
-        const hit = fallbacks.find(f => sameModel(f, id));
-        if (hit) { swapped = hit; busyUntil[o.model] = Date.now() + 10 * 60 * 1000; o.onSwap?.(hit); }
-        worked[hit || o.model] = Date.now(); store.set('worked', worked);
-      } });
+      let model = o.model;
+      for (let attempt = 0; ; attempt++) {
+        const fallbacks = standIns(model, o.slot);
+        let swapped = false, got = false;
+        try {
+          for await (const t of openaiStyle('The free models', 'api/chat', null, { ...o, model, extra: { fallbacks }, onModel: id => {
+            if (swapped) return;
+            const hit = fallbacks.find(f => sameModel(f, id));
+            if (hit) { swapped = true; busyUntil[model] = Date.now() + 10 * 60 * 1000; o.onSwap?.(hit); }
+            worked[hit || model] = Date.now(); store.set('worked', worked);
+          } })) { got = true; yield t; }
+          return;
+        } catch (e) {
+          if (e.name === 'AbortError') throw e;
+          busyUntil[model] = Date.now() + 10 * 60 * 1000;
+          // One more try with a stand-in, if the model was busy or went quiet before saying anything.
+          if (!got && attempt < 1 && fallbacks.length && (e.retry || e.midStream)) { model = fallbacks[0]; o.onSwap?.(model); continue; }
+          if (e.midStream) {
+            console.warn('[Side by Side] free model stopped:', e.message);
+            throw Object.assign(new Error('The free model stopped before it finished. Try again, or pick another free model.'), { switchModel: true });
+          }
+          throw e;
+        }
+      }
     },
   },
 
@@ -1189,7 +1206,7 @@ async function runSlot(k, signal) {
   const a = answerAt(k);
   const s = state.slots[a.slot], p = PROVIDERS[s.provider];
   const messages = messagesFor(k);
-  Object.assign(a, { text: '', status: 'streaming', note: '', error: '', needsKey: '', switchModel: false, swap: '', ms: 0, label: modelInfo(a.slot).name || 'No model', via: p.short });
+  Object.assign(a, { text: '', status: 'streaming', note: '', error: '', needsKey: '', switchModel: false, swap: '', asked: '', ms: 0, label: modelInfo(a.slot).name || 'No model', via: p.short });
   paint(k);
   const started = performance.now();
   try {
@@ -1200,7 +1217,7 @@ async function runSlot(k, signal) {
       onStatus: note => { a.note = note; paint(k); },
       onSwap: id => {                            // a stand-in answered because the chosen free model was busy
         const name = state.models[s.provider]?.list?.find(m => m.id === id)?.label || id;
-        a.swap = `${a.label} was busy, so ${name} answered.`; a.label = name; paint(k);
+        a.asked = a.asked || a.label; a.label = name; a.swap = `${a.asked} was busy, so ${name} answered.`; paint(k);
       },
     });
     for await (const chunk of stream) { a.text += chunk; paint(k); if (signal.aborted) break; }
@@ -1208,6 +1225,7 @@ async function runSlot(k, signal) {
   } catch (e) {
     if (e.name === 'AbortError' || signal.aborted) a.status = 'stopped';
     else { a.status = 'error'; a.error = e.message || 'Something went wrong. Try again.'; a.switchModel = Boolean(e.switchModel); }
+    if (a.status === 'error' && !a.text && a.swap) { a.label = a.asked || a.label; a.swap = ''; }   // no stand-in answered after all
   }
   a.ms = performance.now() - started;
   paint(k);
